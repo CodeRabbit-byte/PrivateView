@@ -1,0 +1,55 @@
+plugins {
+    id 'fabric-loom' version '1.14-SNAPSHOT'
+    id 'com.gradleup.shadow' version '8.3.6'
+}
+
+version = project.mod_version
+group = project.maven_group
+base { archivesName = project.archives_base_name }
+
+repositories { mavenCentral() }
+
+// Native FFmpeg builds to bundle. Default = Windows + both Mac CPU types.
+// Smaller jar for one machine:  gradlew build -PpvPlatforms=windows-x86_64
+def platforms = (findProperty('pvPlatforms') ?: 'windows-x86_64,macosx-arm64,macosx-x86_64').split(',')*.trim()
+
+configurations { shade }
+configurations.implementation.extendsFrom(configurations.shade)
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+    // Video decoding: FFmpeg through JavaCV (only the pieces we need, no OpenCV etc.)
+    shade("org.bytedeco:javacv:${project.javacv_version}") { transitive = false }
+    shade("org.bytedeco:javacpp:${project.javacv_version}") { transitive = false }
+    shade("org.bytedeco:ffmpeg:${project.ffmpeg_version}") { transitive = false }
+    platforms.each { p ->
+        shade("org.bytedeco:javacpp:${project.javacv_version}:${p}") { transitive = false }
+        shade("org.bytedeco:ffmpeg:${project.ffmpeg_version}:${p}") { transitive = false }
+    }
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand 'version': project.version }
+}
+
+tasks.withType(JavaCompile).configureEach { options.release = 21 }
+java { withSourcesJar(); sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
+
+jar { archiveClassifier = 'dev' }
+
+shadowJar {
+    configurations = [project.configurations.shade]
+    archiveClassifier = 'dev-shadow'
+    mergeServiceFiles()
+    exclude 'module-info.class', 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+}
+
+remapJar {
+    dependsOn shadowJar
+    inputFile = shadowJar.archiveFile
+}
